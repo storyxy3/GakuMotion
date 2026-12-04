@@ -8,15 +8,15 @@ namespace GakuMotion::injection
 {
 	// OutGame hosts both Home and Costume. Its scene name alone never grants
 	// permission. Costume must be selected from the actual page lifecycle.
-	enum class Context : uint8_t { Unknown, Photography, Costume };
-	enum class OwnerRole : uint8_t { Other, Photography, OutGame };
+	enum class Context : uint8_t { Unknown, Photography, Costume, SimulatorLive };
+	enum class OwnerRole : uint8_t { Other, Photography, OutGame, SimulatorLive };
 
 	// Value-only presenter evidence. PreviewContext below also requires an
 	// exact Active Scene observed in the human-operated DevReview samples.
 	struct OwnerSnapshot
 	{
 		bool confirmed{false};
-		uintptr_t presenterIdentity{0}; // Equality token only; never dereferenced.
+		uintptr_t presenterIdentity{0}; // Equality token for the presenter or simulator actor.
 		int sceneHandle{0};
 		bool sceneLoaded{false};
 		OwnerRole role{OwnerRole::Other};
@@ -31,11 +31,13 @@ namespace GakuMotion::injection
 			if (!Valid()) return Context::Unknown;
 			if (role == OwnerRole::Photography) return Context::Photography;
 			if (role == OwnerRole::OutGame && costumePage) return Context::Costume;
+			if (role == OwnerRole::SimulatorLive) return Context::SimulatorLive;
 			return Context::Unknown;
 		}
-		bool OwnsActor(int actorSceneHandle) const noexcept
+		bool OwnsActor(int actorSceneHandle, const void* actor = nullptr) const noexcept
 		{
-			return AllowedContext() != Context::Unknown && actorSceneHandle == sceneHandle;
+			return AllowedContext() != Context::Unknown && actorSceneHandle == sceneHandle &&
+				(role != OwnerRole::SimulatorLive || reinterpret_cast<uintptr_t>(actor) == presenterIdentity);
 		}
 		bool SameOwner(const OwnerSnapshot& other) const noexcept
 		{

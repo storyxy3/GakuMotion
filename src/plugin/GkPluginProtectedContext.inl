@@ -356,7 +356,27 @@
 		if (GakuMotion::stage_load::receipt.owner.Valid() &&
 			SceneOwnerRuntime::ConfirmedUnloaded(GakuMotion::stage_load::receipt.owner.sceneHandle))
 			GakuMotion::stage_load::receipt.Clear();
-		const auto ownerObservation = SceneOwnerRuntime::Read(name, forceOwnerRead || g_pendingProtectionFault.load(std::memory_order_acquire));
+		auto ownerObservation = SceneOwnerRuntime::Observation{};
+		if (g_simulatorLiveActorMethod)
+		{
+			if (g_activeSceneVerified)
+			{
+				void* actor = StageLoader::Invoke(g_simulatorLiveActorMethod);
+				void* go = actor ? StageLoader::Invoke(StageLoader::componentGo, actor) : nullptr;
+				int actorScene = go ? StageLoader::SceneOfFreshGo(go) : 0;
+				if (actorScene != 0)
+				{
+					using namespace GakuMotion::injection;
+					ownerObservation.owner = {true, reinterpret_cast<uintptr_t>(actor), actorScene, true, OwnerRole::SimulatorLive};
+					ownerObservation.context = Context::SimulatorLive;
+					ownerObservation.sceneName = name;
+					if (!g_sceneOwner.Valid() && g_hostContext.logInfo)
+						g_hostContext.logInfo("[GakuMotion] True End simulator Live actor admitted: %s", name.c_str());
+				}
+			}
+		}
+		else
+			ownerObservation = SceneOwnerRuntime::Read(name, forceOwnerRead || g_pendingProtectionFault.load(std::memory_order_acquire));
 		g_sceneOwner = ownerObservation.owner;
 		g_verifiedOwnerSceneName = ownerObservation.sceneName;
 		StageLoadOverride::ObserveActiveScene(g_verifiedActiveSceneHandle, name);
@@ -365,7 +385,8 @@
 		g_motionSceneAllowed = core.InjectionAllowed();
 		const bool oldSceneLost = g_currentSceneHandle != INT_MIN &&
 			(g_boundSceneOwner.ReplacedBy(g_sceneOwner) ||
-				(!g_sceneOwner.Valid() && SceneOwnerRuntime::ConfirmedUnloaded(g_boundSceneOwner.sceneHandle)));
+				(!g_sceneOwner.Valid() && (g_boundSceneOwner.role == GakuMotion::injection::OwnerRole::SimulatorLive ||
+					SceneOwnerRuntime::ConfirmedUnloaded(g_boundSceneOwner.sceneHandle))));
 		if (oldSceneLost)
 		{
 			// The old Scene may already have destroyed its actors. Never Rebind or

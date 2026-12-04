@@ -183,11 +183,20 @@ void MotionRuntimeReady(void*)
 	uint32_t sceneAlignment = 0;
 	if (!StageLoader::valueSize || StageLoader::valueSize(sceneClass, &sceneAlignment) != sizeof(int))
 		g_activeSceneMethod = nullptr;
+	if (g_campusActorControllerKlass && g_activeSceneMethod && g_faceRuntime.invoke &&
+		StageLoader::componentGo && StageLoader::goScene && g_safeBones.unbox)
+	{
+		g_simulatorLiveActorMethod = StageLoader::metadata.Find(
+			FindClass("TrueEnd.Host.dll", "TrueEnd.Host", "GakuLoaderHost"), "GetLiveActor", true,
+			{0x12, g_campusActorControllerKlass}, {});
+	}
 	const GakuMotion::capture::Callbacks protection{
 		CustomCaptureActive, nullptr, nullptr, ManualCaptureFault, ProtectedPageChanged,
 		ObserveCapture, nullptr};
-	const bool captureReady = GakuMotion::capture::Install(g_gameAssembly, FindClass, protection);
-	const bool ownerSceneReady = SceneOwnerRuntime::Resolve();
+	// True End has no DMM shutter or page lifecycle. Its typed host contract
+	// gates ownership, and GakuMotion's capture transactions still use the policy.
+	const bool captureReady = !g_simulatorLiveActorMethod && GakuMotion::capture::Install(g_gameAssembly, FindClass, protection);
+	const bool ownerSceneReady = !g_simulatorLiveActorMethod && SceneOwnerRuntime::Resolve();
 	StageLoadOverride::nestedTypes = reinterpret_cast<decltype(StageLoadOverride::nestedTypes)>(
 		GetProcAddress(g_gameAssembly, "il2cpp_class_get_nested_types"));
 	StageLoadOverride::className = reinterpret_cast<decltype(StageLoadOverride::className)>(
@@ -197,7 +206,7 @@ void MotionRuntimeReady(void*)
 	PageObservation::Resolve();
 #endif
 	GakuMotion::Core::Instance().injectionPolicy.SetCaptureHooksReady(
-		captureReady && g_activeSceneMethod && ownerSceneReady);
+		g_simulatorLiveActorMethod || (captureReady && g_activeSceneMethod && ownerSceneReady));
 	if (g_hostContext.logInfo) g_hostContext.logInfo(
 		"[GakuMotion][Protection] capture=%d animatorEvaluation=%d activeScene=%d ownerScene=%d",
 		captureReady, !!g_captureAnimatorUpdateMethod, !!g_activeSceneMethod, ownerSceneReady);

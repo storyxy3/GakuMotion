@@ -75,7 +75,7 @@ static void MotionActorTickImpl(void* activeActor, float deltaTime, const char*&
 			bool operator==(const FreshActorSceneState&) const = default;
 		};
 		const FreshActorSceneState current{sceneHandle, g_verifiedActiveSceneHandle, g_sceneOwner.sceneHandle,
-			g_activeSceneVerified, g_sceneOwner.OwnsActor(sceneHandle),
+			g_activeSceneVerified, g_sceneOwner.OwnsActor(sceneHandle, activeActor),
 			sceneHandle && g_getSceneNameNative ? Il2CppStringToUtf8(g_getSceneNameNative(sceneHandle, nullptr)) : ""};
 		static FreshActorSceneState previous{};
 		static bool observed = false;
@@ -92,6 +92,7 @@ static void MotionActorTickImpl(void* activeActor, float deltaTime, const char*&
 	// Match the current logical presenter's owning Scene, never the active
 	// additive background. Other loaded actors cannot borrow this ownership.
 	if (!g_sceneOwner.Valid() || sceneHandle != g_sceneOwner.sceneHandle) return;
+	if (g_simulatorLiveActorMethod && !g_sceneOwner.OwnsActor(sceneHandle, activeActor)) return;
 	const bool sceneChanged = sceneHandle != g_currentSceneHandle || !g_boundSceneOwner.SameOwner(g_sceneOwner);
 	if (sceneChanged)
 	{

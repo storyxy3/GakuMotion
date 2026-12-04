@@ -223,6 +223,7 @@
 	bool g_restoringNative = false;
 	const void* g_captureAnimatorUpdateMethod = nullptr;
 	const void* g_activeSceneMethod = nullptr;
+	const void* g_simulatorLiveActorMethod = nullptr;
 	bool g_activeSceneVerified = false;
 	std::atomic<bool> g_pendingProtectionFault{false};
 	int g_verifiedActiveSceneHandle = 0;
@@ -238,7 +239,7 @@
 		int scene = 0;
 		if (go && g_getSceneNative) g_getSceneNative(go, &scene, nullptr);
 		else if (go && g_getSceneValueNative) scene = g_getSceneValueNative(go, nullptr);
-		return g_sceneOwner.OwnsActor(scene);
+		return g_sceneOwner.OwnsActor(scene, actor);
 	}
 	bool HelperCanPlay() { return GakuMotion::Core::Instance().PrepareInjection(); }
 

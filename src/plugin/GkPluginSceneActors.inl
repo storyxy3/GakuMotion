@@ -138,6 +138,7 @@ static bool RefreshSceneActors(GakuMotion::Core& core, bool force = false, void*
 				if (!actor || std::any_of(out.begin(), out.end(), [&](const auto& item) { return item.actor == actor; })) continue;
 				void* go = StageLoader::Invoke(StageLoader::componentGo, actor);
 				if (!go || StageLoader::SceneOfFreshGo(go) != g_sceneOwner.sceneHandle) continue;
+				if (g_simulatorLiveActorMethod && !g_sceneOwner.OwnsActor(g_sceneOwner.sceneHandle, actor)) continue;
 				const int id = StageLoader::ReadInt(StageLoader::instanceId, actor);
 				if (!id) continue;
 				// Prefer the loaded face identity, including a replacement's actual face.
