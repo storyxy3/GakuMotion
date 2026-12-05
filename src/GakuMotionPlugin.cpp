@@ -68,6 +68,15 @@ namespace
 #endif
 
 #include "GkStageRuntime.hpp"
+
+	void* GetSimulatorComponentInChildren(void* actor, void* type)
+	{
+		if (!actor || !type) return nullptr;
+		bool includeInactive = false;
+		void* args[]{type, &includeInactive};
+		return StageLoader::Invoke(StageLoader::componentInChildren, actor, args,
+			"UnityEngine.Component.GetComponentInChildren(System.Type, bool)");
+	}
 #include "GkActorGroundShadow.hpp"
 #include "GkNativeAudio.hpp"
 #include "GkGroundShadowProbe.hpp"

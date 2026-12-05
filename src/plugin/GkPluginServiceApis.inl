@@ -912,7 +912,7 @@ void MotionTick(void*, float)
 	}
 	catch (...)
 	{
-		MotionLogError("[GakuMotion][ABI] MotionTick unknown exception at phase=%s", phase);
+		MotionLogError("[GakuMotion][ABI] MotionTick non-standard exception at phase=%s", phase);
 	}
 }
 

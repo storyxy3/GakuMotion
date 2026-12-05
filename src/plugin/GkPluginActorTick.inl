@@ -156,9 +156,11 @@ static void MotionActorTickImpl(void* activeActor, float deltaTime, const char*&
 	TickPhotographyEnsemble(core, unityFrame);
 	phase = "refresh-actors";
 	RefreshSceneActors(core, sceneChanged, activeActor);
+	phase = "actor-commands";
 	if (isNewPhysicalFrame) TickPortraitExtractionOnMainThread();
 	if (isNewPhysicalFrame) core.ProcessPendingGuiCommands();
 	TickPhotographyEnsemble(core, unityFrame, activeActor);
+	phase = "actor-animator";
 	void* anim = g_motionSceneAllowed && player.state != GakuMotion::PlaybackState::Stopped
 		             ? HelperGetActorAnimator(activeActor)
 		             : nullptr;
@@ -306,7 +308,7 @@ void MotionActorTick(void*, void* activeActor, float deltaTime)
 	}
 	catch (...)
 	{
-		MotionLogError("[GakuMotion][ABI] MotionActorTick unknown exception at phase=%s actor=%p",
+		MotionLogError("[GakuMotion][ABI] MotionActorTick non-standard exception at phase=%s actor=%p",
 			phase, activeActor);
 		try
 		{

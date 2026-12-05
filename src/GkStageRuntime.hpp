@@ -26,6 +26,8 @@ namespace StageLoader
 	inline std::atomic<bool> pendingTypeObjects{false};
 	inline bool ownerTypeWanted[2]{}, actorTypeWanted[2]{};
 	inline const void *ownerBackground[2]{}, *loadMethod = nullptr, *unloadMethod = nullptr;
+	inline const void* componentInChildren = nullptr;
+	inline void (*formatException)(void*, char*, int) = nullptr;
 	inline const void *findAll = nullptr, *goScene = nullptr, *sceneName = nullptr, *sceneLoaded = nullptr;
 	inline const void *instanceId = nullptr, *goTransform = nullptr, *componentGo = nullptr;
 	inline const void *parent = nullptr, *childCount = nullptr, *child = nullptr, *objectName = nullptr;
@@ -89,11 +91,19 @@ namespace StageLoader
 		handles.push_back(h);
 		return true;
 	}
-	inline void* Invoke(const void* method, void* target = nullptr, void** args = nullptr)
+	inline void* Invoke(const void* method, void* target = nullptr, void** args = nullptr,
+		const char* diagnostic = nullptr)
 	{
 		if (!method || !g_faceRuntime.invoke) return nullptr;
 		void* exception = nullptr;
 		void* result = g_faceRuntime.invoke(method, target, args, &exception);
+		if (exception && diagnostic && g_hostContext.logError)
+		{
+			char message[1024]{};
+			if (formatException) formatException(exception, message, sizeof(message) - 1);
+			g_hostContext.logError("[GakuMotion][IL2CPP] %s threw: %s", diagnostic,
+				message[0] ? message : "managed exception (details unavailable)");
+		}
 		return exception ? nullptr : result;
 	}
 	inline int ReadInt(const void* method, void* target, int fallback = 0, void** args = nullptr)
@@ -449,6 +459,7 @@ namespace StageLoader
 		STAGE_EXPORT(metadata.typeCode, "il2cpp_type_get_type");
 		STAGE_EXPORT(metadata.byRef, "il2cpp_type_is_byref");
 		STAGE_EXPORT(metadata.classFromType, "il2cpp_class_from_type");
+		STAGE_EXPORT(formatException, "il2cpp_format_exception");
 		STAGE_EXPORT(newHandle, "il2cpp_gchandle_new");
 		STAGE_EXPORT(freeHandle, "il2cpp_gchandle_free");
 		STAGE_EXPORT(arrayLength, "il2cpp_array_length");
@@ -483,6 +494,8 @@ namespace StageLoader
 		instanceId = find(object, "GetInstanceID", false, {0x08}, {});
 		goTransform = find(goClass, "get_transform", false, {0x12, transformClass}, {});
 		componentGo = find(componentClass, "get_gameObject", false, {0x12, goClass}, {});
+		componentInChildren = find(componentClass, "GetComponentInChildren", false, {0x12, componentClass},
+			{{0x12, type}, {0x02}});
 		parent = find(transformClass, "get_parent", false, {0x12, transformClass}, {});
 		childCount = find(transformClass, "get_childCount", false, {0x08}, {});
 		child = find(transformClass, "GetChild", false, {0x12, transformClass}, {{0x08}});

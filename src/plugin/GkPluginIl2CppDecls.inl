@@ -66,6 +66,9 @@
 	GetBoneTransformFn g_getBoneTransform = nullptr;
 	AnimatorGetBoneTransformFn g_animatorGetBoneTransform = nullptr;
 	GakuRuntime::SafeBoneLookup g_safeBones;
+	const void* g_simulatorLiveActorMethod = nullptr;
+	void* GetSimulatorComponentInChildren(void* actor, void* type);
+
 	GetComponentFn g_getComponentNative = nullptr;
 	GetComponentFn g_getComponentInChildrenNative = nullptr;
 	GetComponentFn g_getComponentInParentNative = nullptr;
@@ -90,19 +93,23 @@
 		void* resolved = nullptr;
 
 		// 1. Try Component.GetComponentInChildren(Animator)
-		if (g_getComponentInChildrenNative && g_animatorTypeObj)
+		if (g_simulatorLiveActorMethod)
+		{
+			resolved = GetSimulatorComponentInChildren(actor, g_animatorTypeObj);
+		}
+		else if (g_getComponentInChildrenNative && g_animatorTypeObj)
 		{
 			resolved = g_getComponentInChildrenNative(actor, g_animatorTypeObj);
 		}
 
 		// 2. Try Component.GetComponent(Animator)
-		if (!resolved && g_getComponentNative && g_animatorTypeObj)
+		if (!resolved && !g_simulatorLiveActorMethod && g_getComponentNative && g_animatorTypeObj)
 		{
 			resolved = g_getComponentNative(actor, g_animatorTypeObj);
 		}
 
 		// 3. Try Component.GetComponentInParent(Animator)
-		if (!resolved && g_getComponentInParentNative && g_animatorTypeObj)
+		if (!resolved && !g_simulatorLiveActorMethod && g_getComponentInParentNative && g_animatorTypeObj)
 		{
 			resolved = g_getComponentInParentNative(actor, g_animatorTypeObj);
 		}
@@ -114,7 +121,7 @@
 		}
 
 		// 5. Try from Hips (bone 0) climbing up parents to find Animator
-		if (!resolved && g_getBoneTransform)
+		if (!resolved && !g_simulatorLiveActorMethod && g_getBoneTransform)
 		{
 			void* hips = g_safeBones.ActorBone(actor, 0);
 			if (hips && g_getComponentInParentNative && g_animatorTypeObj)
@@ -223,7 +230,6 @@
 	bool g_restoringNative = false;
 	const void* g_captureAnimatorUpdateMethod = nullptr;
 	const void* g_activeSceneMethod = nullptr;
-	const void* g_simulatorLiveActorMethod = nullptr;
 	bool g_activeSceneVerified = false;
 	std::atomic<bool> g_pendingProtectionFault{false};
 	int g_verifiedActiveSceneHandle = 0;

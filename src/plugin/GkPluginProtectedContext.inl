@@ -361,7 +361,7 @@
 		{
 			if (g_activeSceneVerified)
 			{
-				void* actor = StageLoader::Invoke(g_simulatorLiveActorMethod);
+				void* actor = StageLoader::Invoke(g_simulatorLiveActorMethod, nullptr, nullptr, "TrueEnd.Host.GakuLoaderHost.GetLiveActor()");
 				void* go = actor ? StageLoader::Invoke(StageLoader::componentGo, actor) : nullptr;
 				int actorScene = go ? StageLoader::SceneOfFreshGo(go) : 0;
 				if (actorScene != 0)

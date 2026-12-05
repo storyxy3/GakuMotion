@@ -12,6 +12,22 @@ void MotionRuntimeReady(void*)
 	}
 
 	ResolveUnityIl2CppBindings();
+	StageLoader::ResolveReflection(g_gameAssembly);
+	g_captureAnimatorUpdateMethod = StageLoader::metadata.Find(g_animatorKlass, "Update", false, {0x01}, {{0x0c}});
+	void* sceneClass = FindClass("UnityEngine.CoreModule.dll", "UnityEngine.SceneManagement", "Scene");
+	g_activeSceneMethod = StageLoader::metadata.Find(
+		FindClass("UnityEngine.CoreModule.dll", "UnityEngine.SceneManagement", "SceneManager"),
+		"GetActiveScene_Injected", true, {0x01}, {{0x11, sceneClass, true}});
+	uint32_t sceneAlignment = 0;
+	if (!StageLoader::valueSize || StageLoader::valueSize(sceneClass, &sceneAlignment) != sizeof(int))
+		g_activeSceneMethod = nullptr;
+	if (g_campusActorControllerKlass && g_activeSceneMethod && g_faceRuntime.invoke &&
+		StageLoader::componentGo && StageLoader::goScene && g_safeBones.unbox)
+	{
+		g_simulatorLiveActorMethod = StageLoader::metadata.Find(
+			FindClass("TrueEnd.Host.dll", "TrueEnd.Host", "GakuLoaderHost"), "GetLiveActor", true,
+			{0x12, g_campusActorControllerKlass}, {});
+	}
 
 	// 7. Bind function pointers into GakuMotion Core
 	auto& ctrl = GakuMotion::Core::Instance().player.controller;
@@ -53,7 +69,8 @@ void MotionRuntimeReady(void*)
 		g_setFaceShapeWeight = reinterpret_cast<void (*)(void*, int, float)>(FindMethodPointer(
 			faceClass, "SetBlendShapeWeight", 2));
 	}
-	if (faceClass && g_getComponentInChildrenNative && g_faceShapeCount &&
+	if (faceClass && (g_simulatorLiveActorMethod ? StageLoader::componentInChildren != nullptr :
+		g_getComponentInChildrenNative != nullptr) && g_faceShapeCount &&
 		g_faceShapeName && g_faceShapeWeight && g_setFaceShapeWeight)
 	{
 		g_faceUnityFrame = reinterpret_cast<int (*)()>(FindMethodPointer(
@@ -174,22 +191,6 @@ void MotionRuntimeReady(void*)
 	stageApi.fnSetMountedStageActive = StageLoader::SetMountedStageActive;
 	stageApi.fnIsMountedStageObject = StageLoader::IsMountedStageObject;
 
-	StageLoader::ResolveReflection(g_gameAssembly);
-	g_captureAnimatorUpdateMethod = StageLoader::metadata.Find(g_animatorKlass, "Update", false, {0x01}, {{0x0c}});
-	void* sceneClass = FindClass("UnityEngine.CoreModule.dll", "UnityEngine.SceneManagement", "Scene");
-	g_activeSceneMethod = StageLoader::metadata.Find(
-		FindClass("UnityEngine.CoreModule.dll", "UnityEngine.SceneManagement", "SceneManager"),
-		"GetActiveScene_Injected", true, {0x01}, {{0x11, sceneClass, true}});
-	uint32_t sceneAlignment = 0;
-	if (!StageLoader::valueSize || StageLoader::valueSize(sceneClass, &sceneAlignment) != sizeof(int))
-		g_activeSceneMethod = nullptr;
-	if (g_campusActorControllerKlass && g_activeSceneMethod && g_faceRuntime.invoke &&
-		StageLoader::componentGo && StageLoader::goScene && g_safeBones.unbox)
-	{
-		g_simulatorLiveActorMethod = StageLoader::metadata.Find(
-			FindClass("TrueEnd.Host.dll", "TrueEnd.Host", "GakuLoaderHost"), "GetLiveActor", true,
-			{0x12, g_campusActorControllerKlass}, {});
-	}
 	const GakuMotion::capture::Callbacks protection{
 		CustomCaptureActive, nullptr, nullptr, ManualCaptureFault, ProtectedPageChanged,
 		ObserveCapture, nullptr};

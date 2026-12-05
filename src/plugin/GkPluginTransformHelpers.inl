@@ -12,7 +12,9 @@
 
 	void* HelperGetFaceModel(void* actor)
 	{
-		if (!actor || !g_faceModelTypeObj || !g_getComponentInChildrenNative) return nullptr;
+		if (!actor || !g_faceModelTypeObj) return nullptr;
+		if (g_simulatorLiveActorMethod) return GetSimulatorComponentInChildren(actor, g_faceModelTypeObj);
+		if (!g_getComponentInChildrenNative) return nullptr;
 		return g_getComponentInChildrenNative(actor, g_faceModelTypeObj);
 	}
 

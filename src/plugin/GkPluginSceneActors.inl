@@ -113,12 +113,40 @@ static bool RefreshSceneActors(GakuMotion::Core& core, bool force = false, void*
 		}
 		return false;
 	};
-	if (!StageLoader::findAll || !StageLoader::componentGo || !StageLoader::goScene || !StageLoader::instanceId ||
-		!StageLoader::arrayLength || !StageLoader::newHandle || !StageLoader::freeHandle ||
-		(!StageLoader::actorTypes[0] && !StageLoader::actorTypes[1])) return unavailable();
-	auto readSceneActors = [](std::vector<GakuMotion::SceneActorObservation>& out, bool includeInactive) -> bool
+	const bool simulator = g_sceneOwner.role == GakuMotion::injection::OwnerRole::SimulatorLive;
+	if (!StageLoader::componentGo || !StageLoader::goScene || !StageLoader::instanceId) return unavailable();
+	auto observe = [](std::vector<GakuMotion::SceneActorObservation>& out, void* actor, bool includeInactive)
+	{
+		void* go = StageLoader::Invoke(StageLoader::componentGo, actor);
+		if (!go || StageLoader::SceneOfFreshGo(go) != g_sceneOwner.sceneHandle) return;
+		const int id = StageLoader::ReadInt(StageLoader::instanceId, actor);
+		if (!id) return;
+		// Prefer the loaded face identity, including a replacement's actual face.
+		void* face = HelperGetFaceModel(actor);
+		std::string faceName = face ? HelperGetFaceModelName(face) : "";
+		const auto identity = GakuMotion::facial_fit::ResolveIdentity(faceName);
+		std::string character = identity.character;
+		if (character.empty()) character = GakuMotion::DetectIdolCharacterCode(faceName);
+		const auto actorName = HelperGetActorName(actor);
+		const auto presetName = GakuMotion::GakuActorsPresetName(actorName);
+		if (character.empty()) character = GakuMotion::DetectIdolCharacterCode(
+			presetName.empty() ? actorName : actorName.substr(0, actorName.find(" | GakuActors[")));
+		if (!includeInactive && !character.empty()) g_portraitCache.EnqueueIfUncached(character);
+		out.push_back({actor, id, std::move(character), identity.displayName,
+			GakuMotion::facial_fit::StripCloneSuffix(std::move(faceName)), presetName});
+	};
+	auto readSceneActors = [&](std::vector<GakuMotion::SceneActorObservation>& out, bool includeInactive) -> bool
 	{
 		out.clear();
+		if (simulator)
+		{
+			// RefreshProtectedContext resolved this actor from the managed host's
+			// current Live binding. Its scene and instance are checked by observe.
+			observe(out, reinterpret_cast<void*>(g_sceneOwner.presenterIdentity), false);
+			return !out.empty();
+		}
+		if (!StageLoader::findAll || !StageLoader::arrayLength || !StageLoader::newHandle || !StageLoader::freeHandle ||
+			(!StageLoader::actorTypes[0] && !StageLoader::actorTypes[1])) return false;
 		for (void* actorType : StageLoader::actorTypes)
 		{
 			if (!actorType) continue;
@@ -136,24 +164,7 @@ static bool RefreshSceneActors(GakuMotion::Core& core, bool force = false, void*
 			{
 				void* actor = items[i];
 				if (!actor || std::any_of(out.begin(), out.end(), [&](const auto& item) { return item.actor == actor; })) continue;
-				void* go = StageLoader::Invoke(StageLoader::componentGo, actor);
-				if (!go || StageLoader::SceneOfFreshGo(go) != g_sceneOwner.sceneHandle) continue;
-				if (g_simulatorLiveActorMethod && !g_sceneOwner.OwnsActor(g_sceneOwner.sceneHandle, actor)) continue;
-				const int id = StageLoader::ReadInt(StageLoader::instanceId, actor);
-				if (!id) continue;
-				// Prefer the loaded face identity, including a replacement's actual face.
-				void* face = HelperGetFaceModel(actor);
-				std::string faceName = face ? HelperGetFaceModelName(face) : "";
-				const auto identity = GakuMotion::facial_fit::ResolveIdentity(faceName);
-				std::string character = identity.character;
-				if (character.empty()) character = GakuMotion::DetectIdolCharacterCode(faceName);
-				const auto actorName = HelperGetActorName(actor);
-				const auto presetName = GakuMotion::GakuActorsPresetName(actorName);
-				if (character.empty()) character = GakuMotion::DetectIdolCharacterCode(
-					presetName.empty() ? actorName : actorName.substr(0, actorName.find(" | GakuActors[")));
-				if (!includeInactive && !character.empty()) g_portraitCache.EnqueueIfUncached(character);
-				out.push_back({actor, id, std::move(character), identity.displayName,
-					GakuMotion::facial_fit::StripCloneSuffix(std::move(faceName)), presetName});
+				observe(out, actor, includeInactive);
 			}
 		}
 		return true;
