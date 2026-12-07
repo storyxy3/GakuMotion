@@ -430,6 +430,14 @@ static void WireControllerCallbacks(IdolController& ctrl)
 static void TestOverrideInjection()
 {
 	BeginTest("override_injection");
+	const void* simActor = reinterpret_cast<void*>(0x1111);
+	const void* otherActor = reinterpret_cast<void*>(0x2222);
+	const injection::OwnerSnapshot simOwner{
+		true, reinterpret_cast<uintptr_t>(simActor), 10, true, injection::OwnerRole::SimulatorLive};
+	Check(simOwner.AllowedContext() == injection::Context::SimulatorLive && simOwner.OwnsActor(10, simActor) &&
+		!simOwner.OwnsActor(10, otherActor) && !simOwner.OwnsActor(11, simActor),
+		"simulator admission is limited to the host-owned Live actor and scene");
+
 
 	MotionClip clip = MakeSmallClip();
 	IdolController ctrl;

@@ -8,8 +8,8 @@ namespace GakuMotion::injection
 {
 	// OutGame hosts both Home and Costume. Its scene name alone never grants
 	// permission. Costume must be selected from the actual page lifecycle.
-	enum class Context : uint8_t { Unknown, Photography, Costume, Live };
-	enum class OwnerRole : uint8_t { Other, Photography, OutGame, Live };
+	enum class Context : uint8_t { Unknown, Photography, Costume, Live, SimulatorLive };
+	enum class OwnerRole : uint8_t { Other, Photography, OutGame, Live, SimulatorLive };
 
 	// Value-only presenter evidence. PreviewContext below also requires an
 	// exact Active Scene observed in the human-operated DevReview samples.
@@ -32,11 +32,13 @@ namespace GakuMotion::injection
 			if (role == OwnerRole::Photography) return Context::Photography;
 			if (role == OwnerRole::OutGame && costumePage) return Context::Costume;
 			if (role == OwnerRole::Live) return Context::Live;
+			if (role == OwnerRole::SimulatorLive) return Context::SimulatorLive;
 			return Context::Unknown;
 		}
-		bool OwnsActor(int actorSceneHandle) const noexcept
+		bool OwnsActor(int actorSceneHandle, const void* actor = nullptr) const noexcept
 		{
-			return AllowedContext() != Context::Unknown && actorSceneHandle == sceneHandle;
+			return AllowedContext() != Context::Unknown && actorSceneHandle == sceneHandle &&
+				(role != OwnerRole::SimulatorLive || reinterpret_cast<uintptr_t>(actor) == presenterIdentity);
 		}
 		bool SameOwner(const OwnerSnapshot& other) const noexcept
 		{

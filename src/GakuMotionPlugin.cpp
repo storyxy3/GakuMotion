@@ -711,9 +711,13 @@ namespace
 		if (actor) g_actorAnimatorMap.erase(actor);
 	}
 
+	const void* g_simulatorLiveActorMethod = nullptr;
+	void* GetSimulatorComponentInChildren(void* actor, void* type);
+
 	void* HelperGetActorAnimator(void* actor)
 	{
 		if (!actor) return nullptr;
+		if (g_simulatorLiveActorMethod) return GetSimulatorComponentInChildren(actor, g_animatorTypeObj);
 		void* resolved = nullptr;
 
 		// 1. Try Component.GetComponentInChildren(Animator)
@@ -874,7 +878,7 @@ namespace
 		int scene = 0;
 		if (go && g_getSceneNative) g_getSceneNative(go, &scene, nullptr);
 		else if (go && g_getSceneValueNative) scene = g_getSceneValueNative(go, nullptr);
-		return g_sceneOwner.OwnsActor(scene);
+		return g_sceneOwner.OwnsActor(scene, actor);
 	}
 	bool HelperCanPlay() { return GakuMotion::Core::Instance().PrepareInjection(); }
 
@@ -900,7 +904,9 @@ namespace
 
 	void* HelperGetFaceModel(void* actor)
 	{
-		if (!actor || !g_faceModelTypeObj || !g_getComponentInChildrenNative) return nullptr;
+		if (!actor || !g_faceModelTypeObj) return nullptr;
+		if (g_simulatorLiveActorMethod) return GetSimulatorComponentInChildren(actor, g_faceModelTypeObj);
+		if (!g_getComponentInChildrenNative) return nullptr;
 		return g_getComponentInChildrenNative(actor, g_faceModelTypeObj);
 	}
 
@@ -1793,6 +1799,15 @@ static void ResetPlacementDynamicBone(void* actor)
 #endif
 
 #include "GkStageRuntime.hpp"
+
+	void* GetSimulatorComponentInChildren(void* actor, void* type)
+	{
+		if (!actor || !type) return nullptr;
+		bool includeInactive = false;
+		void* args[]{type, &includeInactive};
+		return StageLoader::Invoke(StageLoader::componentInChildren, actor, args,
+			"UnityEngine.Component.GetComponentInChildren(System.Type, bool)");
+	}
 #include "GkLiveIndependentActorGraph.hpp"
 	IndependentLiveActorGraph g_independentActorGraph;
 	bool g_primaryUsesIndependentGraph{};
@@ -2419,7 +2434,23 @@ static void ResetPlacementDynamicBone(void* actor)
 		if (GakuMotion::stage_load::receipt.owner.Valid() &&
 			SceneOwnerRuntime::ConfirmedUnloaded(GakuMotion::stage_load::receipt.owner.sceneHandle))
 			GakuMotion::stage_load::receipt.Clear();
-		const auto ownerObservation = SceneOwnerRuntime::Read(name, forceOwnerRead || g_pendingProtectionFault.load(std::memory_order_acquire));
+		SceneOwnerRuntime::Observation ownerObservation;
+		if (!g_simulatorLiveActorMethod)
+			ownerObservation = SceneOwnerRuntime::Read(name, forceOwnerRead || g_pendingProtectionFault.load(std::memory_order_acquire));
+		else if (g_activeSceneVerified)
+		{
+			void* actor = StageLoader::Invoke(g_simulatorLiveActorMethod, nullptr, nullptr,
+				"TrueEnd.Host.GakuLoaderHost.GetLiveActor()");
+			void* go = actor ? StageLoader::Invoke(StageLoader::componentGo, actor) : nullptr;
+			const int scene = go ? StageLoader::SceneOfFreshGo(go) : 0;
+			if (scene)
+			{
+				using namespace GakuMotion::injection;
+				ownerObservation.owner = {true, reinterpret_cast<uintptr_t>(actor), scene, true, OwnerRole::SimulatorLive};
+				ownerObservation.context = Context::SimulatorLive;
+				ownerObservation.sceneName = name;
+			}
+		}
 		g_sceneOwner = ownerObservation.owner;
 		g_verifiedOwnerSceneName = ownerObservation.sceneName;
 		if (LiveWindOverride::lease.active)
@@ -2484,7 +2515,8 @@ static void ResetPlacementDynamicBone(void* actor)
 		g_motionSceneAllowed = core.InjectionAllowed();
 		const bool oldSceneLost = g_currentSceneHandle != INT_MIN &&
 			(g_boundSceneOwner.ReplacedBy(g_sceneOwner) ||
-				(!g_sceneOwner.Valid() && SceneOwnerRuntime::ConfirmedUnloaded(g_boundSceneOwner.sceneHandle)));
+				(!g_sceneOwner.Valid() && (g_boundSceneOwner.role == GakuMotion::injection::OwnerRole::SimulatorLive ||
+					SceneOwnerRuntime::ConfirmedUnloaded(g_boundSceneOwner.sceneHandle))));
 		if (oldSceneLost)
 		{
 			// The old Scene may already have destroyed its actors. Never Rebind or
@@ -3007,6 +3039,23 @@ void MotionRuntimeReady(void*)
 		FindClass("UnityEngine.CoreModule.dll", "UnityEngine", "GameObject"), "get_scene", 0));
 	g_getSceneNameNative = reinterpret_cast<decltype(g_getSceneNameNative)>(FindMethodPointer(
 		FindClass("UnityEngine.CoreModule.dll", "UnityEngine.SceneManagement", "Scene"), "GetNameInternal", 1));
+	StageLoader::ResolveReflection(g_gameAssembly);
+	g_captureAnimatorUpdateMethod = StageLoader::metadata.Find(g_animatorKlass, "Update", false, {0x01}, {{0x0c}});
+	void* sceneClass = FindClass("UnityEngine.CoreModule.dll", "UnityEngine.SceneManagement", "Scene");
+	g_activeSceneMethod = StageLoader::metadata.Find(
+		FindClass("UnityEngine.CoreModule.dll", "UnityEngine.SceneManagement", "SceneManager"),
+		"GetActiveScene_Injected", true, {0x01}, {{0x11, sceneClass, true}});
+	uint32_t sceneAlignment = 0;
+	if (!StageLoader::valueSize || StageLoader::valueSize(sceneClass, &sceneAlignment) != sizeof(int))
+		g_activeSceneMethod = nullptr;
+	g_simulatorLiveActorMethod = nullptr;
+	if (g_campusActorControllerKlass && g_activeSceneMethod && g_faceRuntime.invoke &&
+		StageLoader::componentGo && StageLoader::goScene && g_safeBones.unbox)
+	{
+		g_simulatorLiveActorMethod = StageLoader::metadata.Find(
+			FindClass("TrueEnd.Host.dll", "TrueEnd.Host", "GakuLoaderHost"), "GetLiveActor", true,
+			{0x12, g_campusActorControllerKlass}, {});
+	}
 	ctrl.fnCanDriveActor = HelperCanDriveActor;
 	g_faceUnityFrame = reinterpret_cast<int (*)()>(FindMethodPointer(
 		FindClass("UnityEngine.CoreModule.dll", "UnityEngine", "Time"), "get_frameCount", 0));
@@ -3033,7 +3082,8 @@ void MotionRuntimeReady(void*)
 		g_setFaceShapeWeight = reinterpret_cast<void (*)(void*, int, float)>(FindMethodPointer(
 			faceClass, "SetBlendShapeWeight", 2));
 	}
-	if (faceClass && g_getComponentInChildrenNative && g_faceShapeCount &&
+	if (faceClass && (g_simulatorLiveActorMethod ? StageLoader::componentInChildren != nullptr
+		: g_getComponentInChildrenNative != nullptr) && g_faceShapeCount &&
 		g_faceShapeName && g_faceShapeWeight && g_setFaceShapeWeight)
 	{
 		g_faceUnityFrame = reinterpret_cast<int (*)()>(FindMethodPointer(
@@ -3164,7 +3214,6 @@ void MotionRuntimeReady(void*)
 	stageApi.fnUpdateStageLighting = NativeLiveRuntime::Update;
 	stageApi.fnRestoreStageLighting = NativeLiveRuntime::Restore;
 
-	StageLoader::ResolveReflection(g_gameAssembly);
 	NativeFace::Resolve();
 	if (ctrl.faceApi.Ready())
 	{
@@ -3196,20 +3245,12 @@ void MotionRuntimeReady(void*)
 		g_liveApi.Ready() ? "resolved" : "unavailable", g_liveViewingGate.ready ? "resolved" : "unavailable");
 	StageLightingRuntime::Resolve(g_gameAssembly);
 	NativeLiveRuntime::Initialize(g_gameAssembly);
-	g_captureAnimatorUpdateMethod = StageLoader::metadata.Find(g_animatorKlass, "Update", false, {0x01}, {{0x0c}});
-	void* sceneClass = FindClass("UnityEngine.CoreModule.dll", "UnityEngine.SceneManagement", "Scene");
-	g_activeSceneMethod = StageLoader::metadata.Find(
-		FindClass("UnityEngine.CoreModule.dll", "UnityEngine.SceneManagement", "SceneManager"),
-		"GetActiveScene_Injected", true, {0x01}, {{0x11, sceneClass, true}});
-	uint32_t sceneAlignment = 0;
-	if (!StageLoader::valueSize || StageLoader::valueSize(sceneClass, &sceneAlignment) != sizeof(int))
-		g_activeSceneMethod = nullptr;
 	const GakuMotion::capture::Callbacks protection{
 		CustomCaptureActive, BeginProtectedCapture, EndProtectedCapture, ManualCaptureFault, ProtectedPageChanged,
 		ObserveCapture, ContinueProtectedCapture,
 		[]() { return g_liveTakeoverEnabled.load(std::memory_order_acquire); }, ProtectionOnUnityThread};
-	const bool captureReady = GakuMotion::capture::Install(g_gameAssembly, FindClass, protection);
-	const bool ownerSceneReady = SceneOwnerRuntime::Resolve();
+	const bool captureReady = !g_simulatorLiveActorMethod && GakuMotion::capture::Install(g_gameAssembly, FindClass, protection);
+	const bool ownerSceneReady = !g_simulatorLiveActorMethod && SceneOwnerRuntime::Resolve();
 	StageLoadOverride::nestedTypes = reinterpret_cast<decltype(StageLoadOverride::nestedTypes)>(
 		GetProcAddress(g_gameAssembly, "il2cpp_class_get_nested_types"));
 	StageLoadOverride::className = reinterpret_cast<decltype(StageLoadOverride::className)>(
@@ -3219,7 +3260,7 @@ void MotionRuntimeReady(void*)
 	PageObservation::Resolve();
 #endif
 	GakuMotion::Core::Instance().injectionPolicy.SetCaptureHooksReady(
-		captureReady && g_activeSceneMethod && ownerSceneReady);
+		g_simulatorLiveActorMethod || (captureReady && g_activeSceneMethod && ownerSceneReady));
 	if (g_hostContext.logInfo) g_hostContext.logInfo(
 		"[GakuMotion][Protection] capture=%d animatorEvaluation=%d activeScene=%d ownerScene=%d",
 		captureReady, !!g_captureAnimatorUpdateMethod, !!g_activeSceneMethod, ownerSceneReady);
@@ -3367,6 +3408,20 @@ static bool EnsureRuntimeReadyForActor(void* activeActor, void (*initialize)(voi
 // No callbacks, managed pointers or speculative metadata are exposed to ImGui.
 static bool ReadSceneActors(std::vector<GakuMotion::SceneActorObservation>& observations, bool includeInactive)
 {
+	if (g_sceneOwner.role == GakuMotion::injection::OwnerRole::SimulatorLive)
+	{
+		void* actor = reinterpret_cast<void*>(g_sceneOwner.presenterIdentity);
+		void* go = StageLoader::Invoke(StageLoader::componentGo, actor);
+		const int scene = go ? StageLoader::SceneOfFreshGo(go) : 0;
+		const int id = StageLoader::ReadInt(StageLoader::instanceId, actor);
+		if (!id || !g_sceneOwner.OwnsActor(scene, actor)) return false;
+		void* face = includeInactive ? nullptr : HelperGetFaceModel(actor);
+		auto character = GakuMotion::DetectIdolCharacterCode(face ? HelperGetFaceModelName(face) : "");
+		if (character.empty() && !includeInactive)
+			character = GakuMotion::DetectIdolCharacterCode(HelperGetActorName(actor));
+		observations.push_back({actor, id, std::move(character)});
+		return true;
+	}
 	if (!StageLoader::findAll || !StageLoader::componentGo || !StageLoader::goScene || !StageLoader::instanceId ||
 	    !StageLoader::arrayLength || !StageLoader::newHandle || !StageLoader::freeHandle ||
 	    (!StageLoader::actorTypes[0] && !StageLoader::actorTypes[1])) return false;
@@ -3849,7 +3904,7 @@ void MotionActorTick(void*, void* activeActor, float deltaTime)
 			bool operator==(const FreshActorSceneState&) const = default;
 		};
 		const FreshActorSceneState current{sceneHandle, g_verifiedActiveSceneHandle, g_sceneOwner.sceneHandle,
-			g_activeSceneVerified, g_sceneOwner.OwnsActor(sceneHandle),
+			g_activeSceneVerified, g_sceneOwner.OwnsActor(sceneHandle, activeActor),
 			sceneHandle && g_getSceneNameNative ? Il2CppStringToUtf8(g_getSceneNameNative(sceneHandle, nullptr)) : ""};
 		static FreshActorSceneState previous{};
 		static bool observed = false;
@@ -3865,7 +3920,7 @@ void MotionActorTick(void*, void* activeActor, float deltaTime)
 #endif
 	// Match the current logical presenter's owning Scene, never the active
 	// additive background. Other loaded actors cannot borrow this ownership.
-	if (!g_sceneOwner.Valid() || sceneHandle != g_sceneOwner.sceneHandle) return;
+	if (!g_sceneOwner.OwnsActor(sceneHandle, activeActor)) return;
 	const bool sceneChanged = sceneHandle != g_currentSceneHandle || !g_boundSceneOwner.SameOwner(g_sceneOwner);
 	if (sceneChanged)
 	{
