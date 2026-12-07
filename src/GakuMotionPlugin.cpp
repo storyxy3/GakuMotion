@@ -4465,6 +4465,7 @@ void MotionActorTick(void*, void* activeActor, float deltaTime)
 			core.stageManager.HasCustomizations() && core.PrepareInjection();
 		core.stageManager.SetInjectionEnabled(applyStage, mainCam);
 		core.stageManager.OnLateUpdate(activeActor, dtToPass, g_currentSceneName, mainCam, player.currentTime);
+		core.RefreshSceneNodes();
 		if (core.InjectionAllowed() && !core.stageManager.candidatesDiscovered)
 			core.stageManager.RescanCandidates(activeActor); // Read-only discovery while GM stage controls are inactive.
 	}
@@ -4825,6 +4826,7 @@ void MotionShutdown(void*)
 	auto& core = GakuMotion::Core::Instance();
 	std::lock_guard<std::recursive_mutex> stateLock(core.stateMutex);
 	if (g_costumeCapture.Opened()) FinishCostumeCapture(core, "shutdown", false);
+	core.SetControlActive(false);
 	core.WaitForLibraryRefresh();
 	core.libraryTempo.Wait();
 	core.injectionPolicy.SetSceneAllowed(false);
@@ -5040,6 +5042,8 @@ static GakuStatus PublishActorReleaseApi()
 		GAKU_MOTION_ACTOR_RELEASE_SERVICE, sizeof(service), &service);
 }
 
+#include "plugin/GkPluginControlServices.inl"
+
 GakuStatus MotionActivate(const GakuHostApi* host, void** pluginState)
 {
 	if (!pluginState) return GAKU_E_INVALID_ARGUMENT;
@@ -5074,6 +5078,11 @@ GakuStatus MotionActivate(const GakuHostApi* host, void** pluginState)
 
 	g_audioPlugin.BindHost(&GakuMotion::host::api);
 	if (!InitializeMotion()) return GAKU_E_INTERNAL;
+	GakuMotion::Core::Instance().SetControlActive(true);
+	const auto controlStatus = PublishControlApi();
+	if (controlStatus != GAKU_OK) MotionLogWarn("[GakuMotion] Control API v0 unavailable (%d)", controlStatus);
+	const auto sceneNodeStatus = PublishSceneNodesApi();
+	if (sceneNodeStatus != GAKU_OK) MotionLogWarn("[GakuMotion] Scene nodes API unavailable (%d)", sceneNodeStatus);
 	const auto clockStatus = PublishRecordingClock();
 	const auto equipmentStatus = LiveEquipmentRuntime::Publish();
 	if (equipmentStatus != GAKU_OK)
@@ -5144,6 +5153,7 @@ static void MotionTickImpl(const char*& phase)
 		std::lock_guard<std::recursive_mutex> lock(core.stateMutex);
 		core.ProcessPendingStageLoadCommands();
 		core.ProcessPendingLibraryCommands();
+		core.RejectObsoleteControlCommands();
 		core.UpdateLibraryTempo();
 	}
 	if (g_runtimeReady.load(std::memory_order_acquire))
